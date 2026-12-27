@@ -31,6 +31,14 @@ jobs:
         run: cargo build --release
       - name: test
         run: cargo test --release
+      - name: keyhandler test
+        # 按键逻辑测试：stub windows.h 在 Linux 上编译 KeyHandler.cpp 跑用例
+        # （书名号/标点/选字/翻页/全角等；TSF 层仍靠 Windows 实测）
+        run: |
+          g++ -std=c++17 -Wall -Itsf/tests/stub -Itsf/src \
+              tsf/tests/keyhandler_test.cpp tsf/src/KeyHandler.cpp \
+              -o /tmp/keyhandler_test
+          /tmp/keyhandler_test
       - name: upload so
         uses: actions/upload-artifact@v4
         with:

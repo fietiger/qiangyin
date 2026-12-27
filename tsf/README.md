@@ -33,6 +33,18 @@ cmake -S tsf -B build-tsf -A x64
 cmake --build build-tsf --config Release
 ```
 
+## 按键逻辑测试（无需 Windows）
+
+`KeyHandler` 是纯逻辑，`tsf/tests/` 用 stub `windows.h` 在 Linux/macOS
+上编译它跑按键用例（书名号/标点/选字/翻页/全角/Ctrl+. 等），CI 的
+linux job 每次 push 自动跑。改按键逻辑前先跑它；TSF 层仍靠 Windows 实测。
+
+```bash
+g++ -std=c++17 -Wall -Itsf/tests/stub -Itsf/src \
+    tsf/tests/keyhandler_test.cpp tsf/src/KeyHandler.cpp \
+    -o /tmp/keyhandler_test && /tmp/keyhandler_test
+```
+
 ## 安装（Windows 本机）
 
 把以下文件放同一目录，右键 `install.bat` → 以管理员身份运行：
