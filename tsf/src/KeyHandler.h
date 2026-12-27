@@ -71,7 +71,7 @@ public:
 
 private:
     bool HasCtrlAlt() const;
-    bool IsPunctKey(UINT vkey, std::string& outUtf8) const;
+    bool IsPunctKey(UINT vkey, std::string& outUtf8, bool shift) const;
     std::vector<Candidate> QueryCandidates() const;
     void CommitTopCandidate(); // 上屏首选（无候选则上屏 buffer 原样）
     void FlushCompositionEnterLike(); // 组字被打断时按 Enter 三态收尾（大写直出等复用）

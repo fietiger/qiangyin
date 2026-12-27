@@ -195,25 +195,27 @@ void KeyHandler::SetChineseMode(bool chinese) {
 }
 
 // 中文标点映射（v0.1 固定表；引号配对等以后再说）
-bool KeyHandler::IsPunctKey(UINT vkey, std::string& outUtf8) const {
+bool KeyHandler::IsPunctKey(UINT vkey, std::string& outUtf8, bool shift) const {
 struct Map { UINT vk; const char* zh; const char* zhShift; };
 static const Map kMap[] = {
 // vk, 无Shift, Shift+该键（按用户配置表 [-非编码符号转义定义表-]）
-{ VK_OEM_COMMA, "\xEF\xBC\x8C", "\xE3\x80\x8A\xE3\x80\x88"}, // ，→《〈
-{ VK_OEM_PERIOD, "\xE3\x80\x82", "\xE3\x80\x89\xE3\x80\x8A"}, // 。→〉》
+// 注意：配置表里书名号一栏并列的《〈/〉》是双线与单线两种符号，
+// 一次按键只能输出一个——Shift+, 出《、Shift+. 出》。
+// 旧表把两个都写进了输出串，于是打出《〈，右书名号更是错成〉《。
+{ VK_OEM_COMMA, "\xEF\xBC\x8C", "\xE3\x80\x8A"}, // ，→《
+{ VK_OEM_PERIOD, "\xE3\x80\x82", "\xE3\x80\x8B"}, // 。→》
 { VK_OEM_2, "\xE3\x80\x81", "\xEF\xBC\x9F"}, // 、→？
 { VK_OEM_1, "\xEF\xBC\x9B", "\xEF\xBC\x9A"}, // ；→：
 { VK_OEM_3, "\xEF\xBD\x9E", "\x7E"}, // ～→~
-{ VK_OEM_4, "\xE3\x80\x90", "\x7B"}, // →{
-{ VK_OEM_5, "\xE3\x80\x81", "\xE4\xB8\xA8"}, // 、→·
+{ VK_OEM_4, "\xE3\x80\x90", "\x7B"}, // 【→{
+{ VK_OEM_5, "\xE3\x80\x81", "\xE4\xB8\xA8"}, // 、→丨
 { VK_OEM_7, "\xE2\x80\x99", "\xE2\x80\x9C"}, // ’→“
 { VK_OEM_MINUS, "\xEF\xBC\x8D", "\xE2\x80\x94\xE2\x80\x94"}, // －→——
 { VK_OEM_PLUS, "\xEF\xBC\x8B", "\x2B"}, // ＋→+
-{ VK_OEM_4, "\xE3\x80\x90", "\x7B"}, // （→{
-{ VK_OEM_6, "\xE3\x80\x91", "\x7D"}, // ）→}
+{ VK_OEM_6, "\xE3\x80\x91", "\x7D"}, // 】→}
 };
 // 数字行 Shift 标点（按配置表）
-if (shiftDown_) {
+if (shift) {
 switch (vkey) {
 case '1': outUtf8 = "\xEF\xBC\x81"; return true; // ！
 case '2': outUtf8 = "\x40"; return true; // @
@@ -228,7 +230,7 @@ case '0': outUtf8 = "\xEF\xBC\x89"; return true; // ）
 }
 }
 for (const auto& m: kMap) {
-if (m.vk == vkey) { outUtf8 = (shiftDown_ && m.zhShift) ? m.zhShift : m.zh; return true;}
+if (m.vk == vkey) { outUtf8 = (shift && m.zhShift) ? m.zhShift : m.zh; return true;}
 }
 return false;
 }
@@ -276,14 +278,19 @@ bool KeyHandler::WouldEatKey(UINT vkey, LPARAM /*lParam*/) const {
 	if (vkey == VK_SPACE) return composing() || fullShape_; // 全角时空格出全角空格
 	if (vkey == VK_RETURN || vkey == VK_ESCAPE)
 	return composing();
-	{ // 数字：组字中选字；全角且无 Shift 时上全角数字（Shift+数字归标点表）
+	// 选字键（数字/;/')只在组字中且无 Shift 时选字；其余情况落到下面的
+	// 标点表——旧代码在这里直接 return composing()，非组字时 ; ' 和
+	// Shift+数字根本进不了标点表，打出来的是半角 ; ' ! 等。
+	{
 	bool shiftNow = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-	if (vkey >= '1' && vkey <= '9') return composing() || (fullShape_ && !shiftNow);
-	if (vkey == '0') return composing() || (fullShape_ && !shiftNow);
-	}
-	if (vkey == VK_OEM_1 || vkey == VK_OEM_7) return composing(); // ;/' 选字
+	if (composing() && !shiftNow &&
+	    ((vkey >= '0' && vkey <= '9') || vkey == VK_OEM_1 || vkey == VK_OEM_7))
+		return true; // 选字
+	if (fullShape_ && !shiftNow && vkey >= '0' && vkey <= '9')
+		return true; // 全角数字
 	std::string dummy;
-	if (ChinesePunct() && IsPunctKey(vkey, dummy)) return true;
+	if (ChinesePunct() && IsPunctKey(vkey, dummy, shiftNow)) return true;
+	}
 	return false;
 }
 
@@ -439,8 +446,11 @@ return true;
 	return true;
 	}
 
-	if ((vkey >= '1' && vkey <= '9') || vkey == '0' || vkey == VK_OEM_1 || vkey == VK_OEM_7) {
-	if (!composing()) return false;
+	// 选字只认无 Shift 的数字/;/':带 Shift 的是标点（！：“ 等），
+	// 落到下面标点表，先上屏组字再出标点。非组字时同样走标点表。
+	bool shiftNow = shiftDown_ || ((GetKeyState(VK_SHIFT) & 0x8000) != 0);
+	if (!shiftNow && composing() &&
+	    ((vkey >= '0' && vkey <= '9') || vkey == VK_OEM_1 || vkey == VK_OEM_7)) {
 	auto cands = QueryCandidates();
 	size_t idx = 0; // 页内序号
 	if (vkey >= '1' && vkey <= '9') idx = static_cast<size_t>(vkey - '1');
@@ -460,7 +470,7 @@ return true;
 	}
 
 	std::string punct;
-	if (ChinesePunct() && IsPunctKey(vkey, punct)) {
+	if (ChinesePunct() && IsPunctKey(vkey, punct, shiftNow)) {
 	if (composing()) CommitTopCandidate();
 	host_->OnCommitText(punct);
 	return true;
